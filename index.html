@@ -1612,11 +1612,8 @@ input,textarea,select,button{
         <div id="brk-display" style="font-size:22px;font-weight:800;color:var(--ink);letter-spacing:-.04em;line-height:1">5:00</div>
         <div id="brk-inst" style="font-size:11px;color:var(--ink4);margin:4px 0 6px;line-height:1.4"></div>
         <button onclick="endBreak()" style="background:var(--card2);border:0.5px solid var(--sep);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;color:var(--ink2);cursor:pointer;width:100%">Done</button>
-        <circle id="brk-ring" style="display:none"/>
       </div>
     </div>
-
-  </div>
 
 
   <!-- NORTH STAR — quiet anchor at the bottom -->
@@ -1687,7 +1684,6 @@ input,textarea,select,button{
     <div class="gc-add-row">
       <input class="gc-input" id="prep-input" type="number" placeholder="Minutes" enterkeyhint="done" onkeydown="if(event.key===&quot;Enter&quot;){addPrep();this.blur();}">
     </div>
-    <div class="tracker-toast" id="toast-prep"></div>
   </div>
 
   <!-- Networking -->
@@ -1697,7 +1693,6 @@ input,textarea,select,button{
     <div class="gc-add-row">
       <input class="gc-input" id="net-input" type="number" placeholder="Emails" enterkeyhint="done" onkeydown="if(event.key===&quot;Enter&quot;){addNetworking();this.blur();}">
     </div>
-    <div class="tracker-toast" id="toast-net"></div>
   </div>
 
   <!-- Valemont Dials -->
@@ -1707,7 +1702,6 @@ input,textarea,select,button{
     <div class="gc-add-row">
       <input class="gc-input" id="dials-input" type="number" placeholder="Dials" enterkeyhint="done" onkeydown="if(event.key===&quot;Enter&quot;){addDials();this.blur();}">
     </div>
-    <div class="tracker-toast" id="toast-dials"></div>
   </div>
 
   <!-- Insightful Learning -->
@@ -1717,7 +1711,6 @@ input,textarea,select,button{
     <div class="gc-add-row">
       <input class="gc-input" id="learn-input" type="number" placeholder="Minutes" enterkeyhint="done" onkeydown="if(event.key===&quot;Enter&quot;){addLearn();this.blur();}">
     </div>
-    <div class="tracker-toast" id="toast-learn"></div>
   </div>
 
 </section>
@@ -1878,7 +1871,6 @@ input,textarea,select,button{
       <div class="set-group-label">Data</div>
       <div class="set-row" onclick="openSettingsSection('sync')"><div class="set-row-label">Cloud sync</div><span class="set-chev">&rsaquo;</span></div>
       <div class="set-row" onclick="openSettingsSection('backup')"><div class="set-row-label">Backup</div><span class="set-chev">&rsaquo;</span></div>
-      <div class="set-row" onclick="openSettingsSection('feedback')"><div class="set-row-label">Report bug / idea</div><span class="set-chev">&rsaquo;</span></div>
     </div>
 
     <div id="settings-sub" style="display:none">
@@ -2006,28 +1998,31 @@ let syncTO=null;
 
 // ══ STATE ══
 const SK='mastery_v6';
-let S=JSON.parse(localStorage.getItem(SK)||'null')||{
+const S_DEFAULTS={
   checks:[false,false,false,false,false],
   deepWorkBlocks:0,scrollMins:0,goals:'',goalsLocked:false,schedule:[],
-  ib:{prep:0,networking:0,commMins:0,dials:0},
+  ib:{prep:0,networking:0,commMins:0,dials:0,learn:0},
   health:{gym:false,wq:0,energy:0,recovery:0,nutrition:0,appearance:0,mental:0,stress:0},
   refl:{text:'',locked:false},streak:0,notifEnabled:false
 };
+const S_SAVED=JSON.parse(localStorage.getItem(SK)||'null')||{};
+let S=Object.assign({},S_DEFAULTS,S_SAVED);
+// Deep-merge nested objects so a saved state missing a newer sub-field
+// (e.g. an old save with no ib.learn, or no refl at all) still gets a
+// safe default instead of leaving S.refl / S.ib / S.health undefined.
+S.ib=Object.assign({},S_DEFAULTS.ib,S_SAVED.ib||{});
+S.health=Object.assign({},S_DEFAULTS.health,S_SAVED.health||{});
+S.refl=Object.assign({},S_DEFAULTS.refl,S_SAVED.refl||{});
+if(!Array.isArray(S.checks)||S.checks.length!==5)S.checks=[false,false,false,false,false];
+if(!Array.isArray(S.schedule))S.schedule=[];
 function save(){localStorage.setItem(SK,JSON.stringify(S));scheduleSyncPush();}
 
 const today=new Date().toDateString();
-const __prevDayStr=localStorage.getItem('mastery_day');
-if(__prevDayStr!==today){
+if(localStorage.getItem('mastery_day')!==today){
   if(S.refl.text) localStorage.setItem('mastery_yc',S.refl.text.substring(0,140));
-  // Archive full day before resetting -- use the date that is actually ending
-  // (the previous value of mastery_day), not "today", since S still holds
-  // yesterday's data at this point. Using today's date here was the bug that
-  // made yesterday's progress mislabeled and missing from Stats.
-  if(__prevDayStr){
-    const __prevISO=new Date(__prevDayStr).toISOString().split('T')[0];
-    archiveDayData(__prevISO);
-    saveDayScore(calcScore(),__prevISO);
-  }
+  // Archive full day before resetting
+  archiveDayData();
+  saveDayScore(calcScore());
   S.checks=[false,false,false,false,false];
   S.deepWorkBlocks=0;S.scrollMins=0;S.goals='';S.goalsLocked=false;
   S.schedule=[]; // reset schedule each day
@@ -2038,8 +2033,8 @@ if(__prevDayStr!==today){
 }
 
 // Archive full day's data for history browsing
-function archiveDayData(dateOverride){
-  const ds=dateOverride||new Date().toISOString().split('T')[0];
+function archiveDayData(){
+  const ds=new Date().toISOString().split('T')[0];
   const archive=JSON.parse(localStorage.getItem('mastery_archive')||'{}');
   archive[ds]={
     goals:S.goals,
@@ -2058,10 +2053,10 @@ function archiveDayData(dateOverride){
 }
 
 // ── SCORE HISTORY ──
-function saveDayScore(pct,dateOverride){
+function saveDayScore(pct){
   const key='mastery_scores';
   let hist=JSON.parse(localStorage.getItem(key)||'[]');
-  const ds=dateOverride||new Date().toISOString().split('T')[0];
+  const ds=new Date().toISOString().split('T')[0];
   hist=hist.filter(d=>d.date!==ds);
   hist.push({date:ds,score:pct});
   if(hist.length>366) hist=hist.slice(-366);
@@ -2212,19 +2207,7 @@ let endYearGoals=JSON.parse(localStorage.getItem('mastery_goals')||'null')||[
 const visionReminders=[
   "You are building toward something that previous generations in your family couldn't access. <strong>That means something.</strong> Every session, every email, every morning you execute is an act of gratitude for the opportunity in front of you.",
   "The hedge fund manager you want to become is not a distant dream — it's the compounded result of <strong>what you do today, and tomorrow, and the day after.</strong> Consistency is the only strategy that works.",
-  "Success here is not about being the smartest person in the room. It's about being the most prepared, the most consistent, and the most relentless. <strong>You control all three.</strong>",
-  "Discipline is not a punishment you're inflicting on yourself. <strong>It's the price of admission</strong> to the life you're trying to build. Pay it today, and pay it again tomorrow.",
-  "Nobody is coming to save you from doing the work. <strong>That's the good news.</strong> It means the outcome is entirely in your hands.",
-  "The version of you that gets the offer is not smarter than you are right now. <strong>They just showed up more consistently.</strong> Be that person today.",
-  "Motivation gets you started. <strong>Systems and repetition get you there.</strong> Trust the process you built, even on the days it feels slow.",
-  "Every rep you skip is a rep someone else didn't. <strong>Somewhere, someone is outworking you right now.</strong> Match that energy today.",
-  "You don't need a perfect day. <strong>You need a day where you didn't quit.</strong> Small, honest effort compounds faster than people admit.",
-  "The gap between where you are and where you want to be is closed one uncomfortable hour at a time. <strong>Choose the uncomfortable hour.</strong>",
-  "This is the season you'll look back on and say 'that's when everything changed.' <strong>Make sure it's true.</strong> Earn the story.",
-  "Comfort is the enemy of the future you keep saying you want. <strong>Today, pick growth over comfort</strong> — even in the small decisions.",
-  "You are not behind. <strong>You are exactly where consistent effort will eventually take you</strong> — as long as you don't stop today.",
-  "The people you're competing with for the offer are grinding right now, not waiting for motivation. <strong>Don't wait for it either.</strong>",
-  "Every goal you check off today is a deposit into a version of yourself that doesn't quit. <strong>Make the deposit.</strong>",
+  "Success here is not about being the smartest person in the room. It's about being the most prepared, the most consistent, and the most relentless. <strong>You control all three.</strong>"
 ];
 
 const quotes=[
@@ -2325,16 +2308,16 @@ window.addEventListener('DOMContentLoaded',()=>{
   const quoteIdx=Math.floor(Date.now()/18000000)%quotes.length;
   const dqEl=document.getElementById('daily-quote');
   if(dqEl){dqEl.textContent=quotes[quoteIdx];const msToNext=18000000-(Date.now()%18000000);setTimeout(()=>{const d2=document.getElementById('daily-quote');if(d2)d2.textContent=quotes[(quoteIdx+1)%quotes.length];},msToNext);}
-  const __nsIdx=now.getDate()%visionReminders.length;const __nsHtml=visionReminders[__nsIdx];document.getElementById('vision-text').innerHTML=__nsHtml;const __nsPrevEl=document.getElementById('vision-text-preview');if(__nsPrevEl)__nsPrevEl.innerHTML=__nsHtml;
+  document.getElementById('vision-text').innerHTML=visionReminders[now.getDate()%visionReminders.length];
   document.getElementById('score-date').textContent=`${months[now.getMonth()]} ${now.getDate()}`;
   const yc=localStorage.getItem('mastery_yc');
-  if(yc){document.getElementById('continuity-text').textContent=yc;document.getElementById('continuity-card').style.display='block';}
+  if(yc){const _ct=document.getElementById('continuity-text');if(_ct)_ct.textContent=yc;const _cc=document.getElementById('continuity-card');if(_cc)_cc.style.display='block';}
   updateIBBanner();renderAll();updateDonut();renderCatGrid();updateLockedPlanCard();updateGoalsPill();initLockin();updateDateHeader();renderSchedWidget();setTimeout(updateNSPreview,400);renderCareerCoach();applySettings();
   setTimeout(()=>{makeSwipeableAll();initAllSheetDrags();startWhyAutoRotate();renderGymToggle();renderGymWeekStrip();renderTimeTracker();initReflection();renderMission();syncPull(false);},300);
-  if(S.notifEnabled){document.getElementById('notif-btn').classList.add('on');document.getElementById('notif-btn').textContent='✓ On';}
+  if(S.notifEnabled){const _nb=document.getElementById('notif-btn');if(_nb){_nb.classList.add('on');_nb.textContent='✓ On';}}
   scheduleNotifs();
   if(S.goalsLocked){const _gi=document.getElementById('goal-input');if(_gi){_gi.value=S.goals;_gi.disabled=true;}const _gc=document.getElementById('goals-confirmed');if(_gc)_gc.style.display='block';const _gl=document.getElementById('goals-lbl');if(_gl)_gl.textContent='Locked';}
-  if(S.refl.locked){document.getElementById('r1').value=S.refl.text;document.getElementById('r1').disabled=true;const rc=document.getElementById('refl-confirmed');if(rc){rc.style.display='inline';setTimeout(()=>rc.style.display='none',2500);}document.getElementById('refl-lbl').textContent='Saved';}
+  if(S.refl.locked){document.getElementById('r1').value=S.refl.text;document.getElementById('r1').disabled=true;const rc=document.getElementById('refl-confirmed');if(rc){rc.style.display='inline';setTimeout(()=>rc.style.display='none',2500);}const _rl=document.getElementById('refl-lbl');if(_rl)_rl.textContent='Saved';}
   scheduleNudges();
 });
 
@@ -2510,7 +2493,6 @@ function openSettingsSection(key){
     appearance:['Appearance',renderAppearanceSection],
     sync:['Cloud sync',renderSyncSection],
     backup:['Backup',renderBackupSection],
-    feedback:['Report bug / idea',renderFeedbackSection],
   };
   const s=secs[key];if(!s)return;
   document.getElementById('settings-main').style.display='none';
@@ -2635,42 +2617,6 @@ function renderBackupSection(body){
     '<div style="font-size:11px;color:var(--ink4);margin-top:10px;line-height:1.5">Export before updates. Import on another device to transfer everything.</div>';
 }
 
-let feedbackType='bug';
-function setFeedbackType(t){
-  feedbackType=t;
-  const body=document.getElementById('settings-sub-body');
-  if(body) renderFeedbackSection(body);
-}
-function renderFeedbackSection(body){
-  const existing=document.getElementById('feedback-text');
-  const val=existing?existing.value:'';
-  body.innerHTML='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">'+
-      '<button class="btn '+(feedbackType==='bug'?'btn-p':'btn-g')+'" style="padding:11px;font-size:13px" onclick="setFeedbackType(\'bug\')">Bug</button>'+
-      '<button class="btn '+(feedbackType==='idea'?'btn-p':'btn-g')+'" style="padding:11px;font-size:13px" onclick="setFeedbackType(\'idea\')">Idea</button>'+
-    '</div>'+
-    '<textarea class="m-inp" id="feedback-text" rows="5" placeholder="Describe the bug or idea..." style="resize:vertical;width:100%;box-sizing:border-box">'+val+'</textarea>'+
-    '<button class="btn btn-g" style="padding:11px;font-size:13px;margin-top:10px;width:100%" onclick="submitFeedback()">Submit</button>'+
-    '<div id="feedback-status" style="font-size:12px;color:var(--ink4);margin-top:10px;text-align:center"></div>'+
-    '<div style="font-size:11px;color:var(--ink4);margin-top:10px;line-height:1.5">Sends straight to the developer so you don\'t have to explain it in chat.</div>';
-}
-function submitFeedback(){
-  const el=document.getElementById('feedback-text');
-  const msg=(el?el.value:'').trim();
-  const statusEl=document.getElementById('feedback-status');
-  if(!msg){ if(statusEl) statusEl.textContent='Please enter a description first.'; return; }
-  if(statusEl) statusEl.textContent='Sending...';
-  fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:feedbackType,message:msg})})
-    .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,d:d}; }); })
-    .then(function(res){
-      if(res.ok){
-        if(statusEl) statusEl.textContent='Sent — thank you!';
-        if(el) el.value='';
-      } else {
-        if(statusEl) statusEl.textContent='Failed to send. Try again later.';
-      }
-    })
-    .catch(function(){ if(statusEl) statusEl.textContent='Failed to send. Check your connection.'; });
-}
 function closeSettings(e){
   if(!e || e.target === document.getElementById('settings-sheet')){
     document.getElementById('settings-sheet').classList.remove('show');
@@ -2685,25 +2631,20 @@ function updateToggleUI(id, on){
 
 function applySettings(){
   applyWidgets();applyAccent();
-  // Show/hide mentor notes
+  // career-coach (pace card + mentor notes) — let the render function itself
+  // decide what to include based on showToasts/showMentor, rather than a
+  // blanket container display:none that would hide BOTH pieces of content
+  // whenever only one of the two settings was toggled off.
+  try{renderCareerCoach();}catch(e){}
+  // Show/hide mentor notes elsewhere in the app (health/reflect tabs)
   const mentorEls = document.querySelectorAll('.mentor-note');
   mentorEls.forEach(el => el.style.display = appSettings.showMentor !== false ? '' : 'none');
-  const cc = document.getElementById('career-coach');
-  if(cc) cc.style.display = appSettings.showMentor !== false ? '' : 'none';
-  // Show/hide toasts
-  const toasts = document.querySelectorAll('.tracker-toast');
-  toasts.forEach(el => el.style.display = appSettings.showToasts !== false ? '' : 'none');
   // Update North Star if set
   if(appSettings.northStar){
     const vt = document.getElementById('vision-text');
     if(vt) vt.textContent = appSettings.northStar;
     const vtp = document.getElementById('vision-text-preview');
     if(vtp) vtp.textContent = appSettings.northStar;
-  }
-  // Update custom quote
-  if(appSettings.customQuote){
-    const qEl = document.getElementById('daily-quote');
-    if(qEl) qEl.textContent = appSettings.customQuote;
   }
 }
 
@@ -3436,14 +3377,13 @@ const QUOTES_LIB=[
   "Slow is smooth. Smooth is fast.",
   "What you do every day matters more than what you do once in a while.",
 ];
-let quoteOffset=parseInt(localStorage.getItem('mastery_quote_offset')||'0');
+
 function allQuotes(){
   const custom=(appSettings.customQuotes||[]).filter(q=>q.trim());
   const legacy=appSettings.customQuote?[appSettings.customQuote]:[];
   return [...QUOTES_LIB,...legacy,...custom];
 }
-function renderDailyQuote(){}
-function nextDailyQuote(){}
+
 
 
 // ─── GOALS EDITOR ───
@@ -3831,22 +3771,6 @@ function renderTrackers(){
   const lm=document.getElementById('learn-mins');if(lm)lm.textContent=`${S.ib.learn||0} min`;
   const dp=document.getElementById('dials-prog');if(dp)dp.style.width=Math.min(100,Math.round((S.ib.dials||0)/dialsGoal*100))+'%';
   const dcEl=document.getElementById('dials-count');if(dcEl)dcEl.textContent=`${S.ib.dials||0} / ${dialsGoal}`;
-
-  // ── Progress toasts — small inline "X to go" readouts per tracker ──
-  const showT=typeof appSettings==='undefined'||appSettings.showToasts!==false;
-  const setToast=(id,cur,goal,unit,noun)=>{
-    const el=document.getElementById(id);
-    if(!el)return;
-    if(!showT){el.style.display='none';return;}
-    const left=Math.max(0,goal-cur);
-    el.style.display='block';
-    if(left<=0){el.textContent='Weekly target hit.';el.className='tracker-toast good';}
-    else{el.textContent=`${left}${unit} ${noun} to hit your weekly goal.`;el.className='tracker-toast warn';}
-  };
-  setToast('toast-prep', Math.round(S.ib.prep/60*10)/10, prepGoalH, 'h', 'more prep');
-  setToast('toast-net', S.ib.networking, netGoal, '', 'more emails');
-  setToast('toast-dials', S.ib.dials||0, dialsGoal, '', 'more dials');
-  setToast('toast-learn', S.ib.learn||0, 30, ' min', 'more learning today');
 }
 function renderCareerCoach(){
   const el=document.getElementById('career-coach');
@@ -3870,7 +3794,10 @@ function renderCareerCoach(){
       '<span style="font-size:13px;font-weight:700;color:'+(done?'var(--green)':r.c)+'">'+
       (done?'Target hit':perDay+r.unit+'/day from tomorrow → '+r.goal+r.unit)+'</span></div>';
   }).join('');
-  let out='<div class="glass-card" style="padding:6px 18px;margin-bottom:12px">'+paceLines+'</div>';
+  let out='';
+  if(appSettings.showToasts!==false){
+    out='<div class="glass-card" style="padding:6px 18px;margin-bottom:12px">'+paceLines+'</div>';
+  }
 
   // ── MENTOR — accurate accountability notes ──
   if(appSettings.showMentor!==false){
@@ -4100,7 +4027,7 @@ function wtDone(){
     wtEndTime = stored;
     wtPausedSecs = Math.ceil((stored - Date.now()) / 1000);
     wtRunning = true;
-    document.getElementById('wt-btn').textContent = 'Pause';
+    const _wtb=document.getElementById('wt-btn'); if(_wtb) _wtb.textContent = 'Pause';
     document.getElementById('ftimer-status').textContent = 'Focused';
     document.getElementById('ftimer-status').style.color = 'var(--green)';
     wtInt = setInterval(tickWT, 500);
@@ -4113,7 +4040,7 @@ function saveReflection(){
   S.refl={text:t,locked:true};save();
   document.getElementById('r1').disabled=true;
   const rc=document.getElementById('refl-confirmed');if(rc){rc.style.display='inline';setTimeout(()=>rc.style.display='none',2500);}
-  document.getElementById('refl-lbl').textContent='Saved';
+  const _rl2=document.getElementById('refl-lbl');if(_rl2)_rl2.textContent='Saved';
   const c=parseInt(localStorage.getItem('m_reflections')||'0')+1;localStorage.setItem('m_reflections',c);
   saveDayScore(calcScore());updateDonut();renderAchievements();
   showToast('Reflection saved','s');notify('Reflection saved','Good work.');
@@ -4756,7 +4683,7 @@ function closeDayModal(e){if(e.target===document.getElementById('day-modal-overl
 async function reqNotif(){
   if(!('Notification' in window)){showToast('Not supported here','w');return;}
   const p=await Notification.requestPermission();
-  if(p==='granted'){S.notifEnabled=true;save();document.getElementById('notif-btn').classList.add('on');document.getElementById('notif-btn').textContent='✓ On';showToast('Notifications enabled','s');scheduleNotifs();notify('Mastery.','Your operating system is live.');}
+  if(p==='granted'){S.notifEnabled=true;save();const _nb2=document.getElementById('notif-btn');if(_nb2){_nb2.classList.add('on');_nb2.textContent='✓ On';}showToast('Notifications enabled','s');scheduleNotifs();notify('Mastery.','Your operating system is live.');}
   else showToast('Enable in browser settings','w');
 }
 function notify(title,body){
@@ -4782,17 +4709,6 @@ function showToast(msg,type=''){
   const el=document.getElementById('toast');el.textContent=msg;el.className='toast show'+(type?' '+type:'');
   clearTimeout(tTO);tTO=setTimeout(()=>el.classList.remove('show'),2600);
 }
-
-  // Safety net: ensure key dynamic sections always render, even if an
-  // earlier error interrupted the initial load sequence.
-  window.addEventListener('load', ()=>{
-        setTimeout(()=>{
-                try{renderChecklist();}catch(e){console.error('renderChecklist retry failed',e);}
-                try{renderTrackers();}catch(e){console.error('renderTrackers retry failed',e);}
-                try{initReflection();}catch(e){console.error('initReflection retry failed',e);}
-                try{renderMission();}catch(e){console.error('renderMission retry failed',e);}
-        },600);
-  });
 </script>
 <script>
 if('serviceWorker' in navigator){

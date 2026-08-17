@@ -1,7 +1,4 @@
 {
-  "rewrites": [
-    { "source": "/api/mentor", "destination": "/api/mentor.js" }
-  ],
   "headers": [
     {
       "source": "/sw.js",
@@ -26,6 +23,18 @@
       "source": "/icons/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=86400" }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/manifest.json",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate" }
       ]
     }
   ]

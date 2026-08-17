@@ -3317,6 +3317,12 @@ function collectSyncData(){
   }
   return data;
 }
+function setSyncStatus(text,isError){
+  const st=document.getElementById('sync-status');
+  if(!st)return;
+  st.textContent=text;
+  st.style.color=isError?'var(--red)':'';
+}
 async function syncPush(){
   const id=syncCode();if(id.length<4)return;
   const updatedAt=Date.now();
@@ -3326,18 +3332,27 @@ async function syncPush(){
     // feature's data) are preserved instead of being wiped out.
     let cloudData={};
     try{
-      const gr=await fetch('/api/sync?id='+encodeURIComponent(id));
+      const gr=await fetch('/api/sync?id='+encodeURIComponent(id),{cache:'no-store'});
       const gj=await gr.json();
       if(gj&&gj.data&&gj.data.data)cloudData=gj.data.data;
     }catch(e){}
     const merged=Object.assign({},cloudData,collectSyncData());
     const r=await fetch('/api/sync?id='+encodeURIComponent(id),{
-      method:'POST',headers:{'Content-Type':'application/json'},
+      method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
       body:JSON.stringify({updatedAt,data:merged})
     });
-    if(r.ok){localStorage.setItem('mastery_sync_updated',updatedAt);
-      const st=document.getElementById('sync-status');if(st)st.textContent='Synced just now';}
-  }catch(e){}
+    if(r.ok){
+      localStorage.setItem('mastery_sync_updated',updatedAt);
+      setSyncStatus('Synced just now',false);
+    }else{
+      const t=await r.text().catch(()=>'');
+      console.warn('[sync] push failed:',r.status,t);
+      setSyncStatus('Sync push failed: '+r.status,true);
+    }
+  }catch(e){
+    console.warn('[sync] push error:',e);
+    setSyncStatus('Sync push failed: '+e.message,true);
+  }
 }
 function scheduleSyncPush(){
   if(syncCode().length<4)return;
@@ -3347,9 +3362,19 @@ function scheduleSyncPush(){
 async function syncPull(manual){
   const id=syncCode();if(id.length<4)return;
   try{
-    const r=await fetch('/api/sync?id='+encodeURIComponent(id));
+    const r=await fetch('/api/sync?id='+encodeURIComponent(id),{cache:'no-store'});
+    if(!r.ok){
+      const t=await r.text().catch(()=>'');
+      console.warn('[sync] pull failed:',r.status,t);
+      setSyncStatus('Sync pull failed: '+r.status,true);
+      if(manual)showToast('Sync failed — check setup','w');
+      return;
+    }
     const j=await r.json();
-    if(!j.data)return;
+    if(!j.data){
+      if(manual){setSyncStatus('No cloud data yet',false);showToast('No cloud data yet','w');}
+      return;
+    }
     const localMark=parseInt(localStorage.getItem('mastery_sync_updated')||'0');
     if(j.data.updatedAt>localMark){
       Object.keys(j.data.data||{}).forEach(k=>{
@@ -3359,7 +3384,11 @@ async function syncPull(manual){
       showToast('Synced from cloud — reloading','s');
       setTimeout(()=>location.reload(),700);
     } else if(manual){showToast('Already up to date','s');}
-  }catch(e){if(manual)showToast('Sync failed — check setup','w');}
+  }catch(e){
+    console.warn('[sync] pull error:',e);
+    setSyncStatus('Sync pull failed: '+e.message,true);
+    if(manual)showToast('Sync failed — check setup','w');
+  }
 }
 function syncNow(){syncPull(true);setTimeout(syncPush,1200);}
 
